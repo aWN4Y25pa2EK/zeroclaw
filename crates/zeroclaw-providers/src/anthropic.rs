@@ -71,11 +71,19 @@ struct NativeChatRequest<'a> {
     stream: Option<bool>,
 }
 
-/// Claude opus-4-7 rejects `temperature` with a 400
-/// "`temperature` is deprecated for this model" on the native Anthropic API.
-/// Substring match covers aliases and future version suffixes.
+/// Claude Opus 4.7+ rejects `temperature` with a 400
+/// "`temperature` is deprecated for this model" on the native Anthropic API
+/// (4-7 and 4-8 confirmed in production; assumed for later 4-x too). Omit it
+/// for `claude-opus-4-N` where N >= 7, while still sending it for 4-6 and
+/// earlier. Handles dated aliases like `claude-opus-4-8-20260501`.
 fn anthropic_model_omits_temperature(model: &str) -> bool {
-    model.contains("claude-opus-4-7")
+    if let Some(rest) = model.strip_prefix("claude-opus-4-") {
+        let minor: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if let Ok(n) = minor.parse::<u32>() {
+            return n >= 7;
+        }
+    }
+    false
 }
 
 fn anthropic_temperature_for_model(model: &str, temperature: f64) -> Option<f64> {
@@ -1508,10 +1516,12 @@ data: {\"type\":\"message_stop\"}\n\n";
     }
 
     #[test]
-    fn anthropic_model_omits_temperature_matches_opus_4_7() {
+    fn anthropic_model_omits_temperature_matches_opus_4_7_plus() {
         assert!(anthropic_model_omits_temperature("claude-opus-4-7"));
+        assert!(anthropic_model_omits_temperature("claude-opus-4-8"));
+        assert!(anthropic_model_omits_temperature("claude-opus-4-9"));
         assert!(anthropic_model_omits_temperature(
-            "claude-opus-4-7-20260501"
+            "claude-opus-4-8-20260501"
         ));
     }
 
